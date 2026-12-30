@@ -2,17 +2,54 @@
 
 Adapted from the neighboring Cost_benefit_paper_github project. Only the Site 1 input CSVs are used. This single-scenario simulation assumes completed triage and an available reader for each same-day diagnostic component.
 
-## Run
+## Setup
 
-From this folder, run the following commands in an environment with Python 3.7 or later and compatible versions of NumPy, pandas and SimPy.
+Open PowerShell in `SPIE_2027_github`. Install the dependencies and run the tests once.
 
-```
+```powershell
 python -m pip install -r requirements.txt
 python -m unittest -v
+```
+
+## Example run with one seed
+
+Run 10 workdays with seed 826. The `trial` folder keeps this example separate from the full study results.
+
+```powershell
+python run_simulation.py --days 10 --seeds 826 --output trial
+```
+
+The terminal prints daily averages across the 10 reported days.
+
+```text
+ patient_visit_volume  exam_volume  mean_wait_minutes  total_rvu
+                 51.5         69.5           8.513923  221.20619
+```
+
+The runner saves the averages in `trial/mean_daily.csv`. The first two workdays in `trial/daily.csv` show how the daily counts vary.
+
+```csv
+seed,day,patient_visit_volume,exam_volume,mean_wait_minutes,total_rvu
+826,1,48,68,2.22330987893619,184.20773640861123
+826,2,52,65,3.9254820158434884,203.0293695749613
+```
+
+## Full Site 1 run
+
+The default command simulates 500 reported workdays for each of 10 seeds. Each seed includes 29 additional warm-up days to establish cancellations. This command replaces `output/daily.csv` and `output/mean_daily.csv`.
+
+```powershell
 python run_simulation.py
 ```
 
-For a short separate run use `python run_simulation.py --days 10 --seeds 826 --output trial`. The default run replaces output/daily.csv and output/mean_daily.csv. The former has seed and day identifiers plus the four outcomes. The latter averages the daily values over 500 reported workdays per seed and 10 seeds. Each seed starts with 29 additional schedule days to establish cancellations.
+The full run produces 5,000 rows in `output/daily.csv`. The corresponding `output/mean_daily.csv` contains the following daily averages.
+
+```csv
+patient_visit_volume,exam_volume,mean_wait_minutes,total_rvu
+53.5822,70.6938,10.797962927285631,232.5888981542409
+```
+
+Both examples run the same-day workflow only. The runner does not invoke the separate baseline file.
 
 ## Assumptions
 
