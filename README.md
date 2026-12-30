@@ -4,9 +4,15 @@
 
 ## Simulation scope
 
-This simulation focuses on the radiologist-sharing component of the project at Site 1. It assumes that clinical and imaging risk models have already flagged high-risk patients and that a screening radiologist has confirmed the need for same-day diagnostic workup. The simulation represents these confirmed cases as screening recalls. All recalled patients receive same-day workup, regardless of their simulated risk category.
+This simulation focuses on the radiologist-sharing component <img width="5646" height="4803" alt="agentic 1ss drawio" src="https://github.com/user-attachments/assets/e46aa0aa-63f8-468f-a588-0d1637ebca06" />
+of the project at Site 1. It assumes that clinical and imaging risk models have already flagged high-risk patients and that a screening radiologist has confirmed the need for same-day diagnostic workup. The simulation represents these confirmed cases as screening recalls. All recalled patients receive same-day workup, regardless of their simulated risk category.
 
 For each confirmed case, the model assumes that cross-site sharing has secured a radiologist who can interpret the diagnostic images as soon as they are acquired. The simulation includes interpretation time and local equipment queues. It does not simulate the search for an available radiologist.
+
+
+![Uploading agentic 1ss.drawio.png…]()
+
+
 
 ## Setup
 
