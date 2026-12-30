@@ -4,7 +4,13 @@
 
 ## Setup
 
-Open PowerShell in `SPIE_2027_github`. Install the dependencies and run the tests once.
+Open PowerShell in the `MammoDES_RadSharing` folder or any parent directory. If you start in a parent directory, first change to the project folder. Replace the example path with the relative or absolute path to your copy.
+
+```powershell
+Set-Location -LiteralPath "./MammoDES_RadSharing"
+```
+
+Install the dependencies and run the tests once.
 
 ```powershell
 python -m pip install -r requirements.txt
