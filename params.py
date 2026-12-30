@@ -1,0 +1,49 @@
+import math
+from functools import lru_cache
+from pathlib import Path
+
+import pandas as pd
+
+DATA_DIR = Path(__file__).resolve().parent / "data"
+
+# The simulation builds cumulative probabilities in this order.
+EXAM_TYPES = {
+    "Screen Mammo": "screen",
+    "Dx Mammo + Dx US": "dx mammo us",
+    "Dx Mammo": "dx mammo",
+    "Dx US": "dx us",
+    "Bx US": "us bx",
+    "Bx Mammo": "mammo bx",
+    "Screen US": "screen us",
+    "Bx MRI": "mri-guided bx",
+    "MRI": "mri",
+}
+
+def recall_diagnostic_type(draw):
+    if draw <= 0.70:
+        return "dx mammo us"
+    if draw <= 0.85:
+        return "dx mammo"
+    return "dx us"
+
+
+@lru_cache(maxsize=None)
+def load_exam_percent():
+    path = DATA_DIR / f"exam_percent_Site_1.csv"
+    return pd.read_csv(path).set_index("exam_type_new").loc[list(EXAM_TYPES)]
+
+def exam_type_prob(time):
+    hour = math.floor(time) + 7
+    weights = load_exam_percent()[f"h_{hour}"]
+    return {EXAM_TYPES[label]: weight for label, weight in weights.items()}
+
+@lru_cache(maxsize=None)
+def load_no_show_rates():
+    """Read historical no-show probabilities keyed by clock hour and exam type."""
+    path = DATA_DIR / f"no_show_Site_1.csv"
+    frame = pd.read_csv(path).set_index("hour", verify_integrity=True)
+    columns = [label for label in EXAM_TYPES if label in frame.columns]
+    rates = frame[columns].rename(columns=EXAM_TYPES).apply(pd.to_numeric).stack()
+    if ((rates < 0) | (rates > 1)).any():
+        raise ValueError(f"No-show probabilities must be between 0 and 1 in {path}")
+    return rates.to_dict()
