@@ -11,29 +11,6 @@ python -m pip install -r requirements.txt
 python -m unittest -v
 ```
 
-## Example run with one seed
-
-Run 10 workdays with seed 826. The `trial` folder keeps this example separate from the full study results.
-
-```powershell
-python run_simulation.py --days 10 --seeds 826 --output trial
-```
-
-The terminal prints daily averages across the 10 reported days.
-
-```text
- patient_visit_volume  exam_volume  mean_wait_minutes  total_rvu
-                 51.5         69.5           8.513923  221.20619
-```
-
-The runner saves the averages in `trial/mean_daily.csv`. The first two workdays in `trial/daily.csv` show how the daily counts vary.
-
-```csv
-seed,day,patient_visit_volume,exam_volume,mean_wait_minutes,total_rvu
-826,1,48,68,2.22330987893619,184.20773640861123
-826,2,52,65,3.9254820158434884,203.0293695749613
-```
-
 ## Full Site 1 run
 
 The default command simulates 500 reported workdays for each of 10 seeds. Each seed includes 29 additional warm-up days to establish cancellations. This command replaces `output/daily.csv` and `output/mean_daily.csv`.
@@ -42,11 +19,14 @@ The default command simulates 500 reported workdays for each of 10 seeds. Each s
 python run_simulation.py
 ```
 
-The full run produces 5,000 rows in `output/daily.csv`. The corresponding `output/mean_daily.csv` contains the following daily averages.
+The full run produces 5,000 rows in `output/daily.csv`. For each outcome, the runner averages the 500 daily values within each seed, then computes the sample standard deviation of those 10 means (denominator 9). The terminal shows the overall daily mean and the replication SD. The summary file `output/mean_daily.csv` retains the four mean columns and adds four columns ending in `_replication_sd`.
 
-```csv
-patient_visit_volume,exam_volume,mean_wait_minutes,total_rvu
-53.5822,70.6938,10.797962927285631,232.5888981542409
+```text
+                           mean  replication_sd
+patient_visit_volume  53.582200        0.289334
+exam_volume           70.693800        0.422865
+mean_wait_minutes     10.797963        0.309458
+total_rvu            232.588898        1.348238
 ```
 
 Both examples run the same-day workflow only. The runner does not invoke the separate baseline file.
