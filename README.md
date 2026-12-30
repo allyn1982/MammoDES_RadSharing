@@ -1,6 +1,6 @@
-# SPIE 2027 | Site 1 same-day diagnostics
+# SPIE Medical Imaging 2027
 
-Adapted from the neighboring Cost_benefit_paper_github project. Only the Site 1 input CSVs are used. This single-scenario simulation assumes completed triage and an available reader for each same-day diagnostic component.
+**Multi-Agentic Risk-Stratification and Resource-Routing Mammography Screening Workflow to Enable Same-Day Diagnostic Workup: A Framework and Outcome Analysis**
 
 ## Setup
 
