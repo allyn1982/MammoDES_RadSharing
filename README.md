@@ -4,9 +4,16 @@
 
 ## Simulation scope
 
-This simulation compares conventional care with same-day diagnostic workup supported by radiologist sharing at Site 1. It assumes that clinical and imaging risk models have already flagged high-risk patients and that a screening radiologist has confirmed the need for same-day diagnostic workup. The simulation represents these confirmed cases as screening recalls. In the baseline workflow, recalled patients return for a separate diagnostic appointment subject to attendance. In the same-day workflow (1SS), all recalled patients receive diagnostic imaging during the screening visit, regardless of risk category. Their later appointments are canceled without refill.
+This project evaluates radiologist sharing across five breast imaging centers. Clinical and imaging risk models are assumed to have triaged high-risk patients, and a screening radiologist has confirmed the need for diagnostic workup. The simulation represents confirmed cases as recalls, regardless of simulated risk category.
 
-For each confirmed case in 1SS, the model assumes that cross-site sharing has secured a radiologist who can interpret the diagnostic images as soon as they are acquired. The simulation includes interpretation time and local equipment queues. It does not simulate the search for an available radiologist.
+Each center uses its own staffing, equipment, hourly arrivals, exam mix, no-show rates and RVU weights. Both same-day workflows use the same underlying schedule at each site.
+
+| Workflow | Diagnostic workup |
+| --- | --- |
+| Without sharing (`no_sharing`) | The patient stays for same-day imaging and waits for a local radiologist. |
+| With sharing (`sharing`) | Cross-site sharing is assumed to secure a radiologist as soon as the diagnostic images are ready. |
+
+Both same-day workflows retain interpretation time and local equipment queues. They cancel the later appointment without refilling it. The model assumes successful reader assignment and does not simulate the routing search or deduct capacity from a specific remote center.
 
 ## Setup
 
@@ -23,25 +30,42 @@ python -m pip install -r requirements.txt
 python -m unittest -v
 ```
 
-## Full Site 1 run
-
-Run both workflows on the same appointment schedules, with the same patient attendance draws and recall decisions. Each of 10 seeds includes 29 warm-up days followed by 500 reported workdays (simulation days 30–529).
+## Full five-site run
 
 ```powershell
 python run_simulation.py
 ```
 
-The runner writes 5,000 matched days (10,000 rows) to `output/daily.csv`. Each seed and day has a `baseline` row and a `1ss` row. Day 1 is the first reported day. Only attended visits completed before 17:00 count. A combined visit counts once, with each screening or diagnostic modality counted separately. Waiting time measures minutes in resource queues.
+Each of 10 replications starts with 29 warm-up days followed by 500 reported workdays (days 30–529). Each daily CSV has 10,000 rows covering 5,000 matched network days and two workflows. Day 1 in the CSV corresponds to simulation day 30. Use `--workers 1` to run sequentially.
 
-The terminal and `output/mean_daily.csv` report the following comparison.
+The 10-hour analysis counts visits completed before 17:00. Serve-all includes patients who finish at or after closing, with the same arrivals and staffing. Both exclude no-shows and canceled visits. A combined visit counts once, with each screening or diagnostic modality counted separately.
 
-```text
-                      baseline_mean  baseline_sd  same_day_mean  same_day_sd  change  change_pct  ci_low  ci_high  p_value
-outcome                                                                                                                   
-patient_visit_volume        56.4224       0.2572        53.5822       0.2893 -2.8402     -5.0338 -2.9325  -2.7479   0.0020
-exam_volume                 71.7156       0.3724        70.6938       0.4229 -1.0218     -1.4248 -1.1099  -0.9337   0.0020
-mean_wait_minutes           11.0089       0.3231        10.7980       0.3095 -0.2109     -1.9161 -0.2510  -0.1709   0.0020
-total_rvu                  235.1746       1.1927       232.5889       1.3482 -2.5857     -1.0995 -2.8180  -2.3534   0.0020
-```
+For every day and workflow, the simulation totals visits, exams and RVUs across all five sites. Mean queue time equals total minutes waiting for resources divided by completed visits across the network. Each replication averages these daily results.
 
-Each SD is the sample standard deviation across 10 replication means. Change equals 1SS minus baseline. Percentage change uses the baseline mean as the denominator. The 95% t interval and two-sided exact Wilcoxon signed-rank test use paired differences between seed means. The comparison combines same-day workup and reader sharing, so it cannot isolate the effect of sharing alone.
+| Files in `output/` | 10 hours | Serve all |
+| --- | --- | --- |
+| Combined daily records | `daily.csv` | `daily_serve_all.csv` |
+| Sharing minus no sharing | `sharing.csv` | `sharing_serve_all.csv` |
+
+The sharing comparison isolates the modeled effect of immediate reader availability. Change equals the result with sharing minus the result without sharing. Each SD is the sample standard deviation of the 10 replication means. Percentage change uses the no-sharing workflow as the denominator. The 95% t interval and exact two-sided Wilcoxon signed-rank test use paired replication differences.
+
+## Full-run results
+
+### 10 hours
+
+| Outcome | Without sharing ± SD | With sharing ± SD | Change | Change (%) | 95% CI | p |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Visits | 147.6138 ± 0.5960 | 147.6170 ± 0.5941 | +0.0032 | +0.0022 | [-0.0022, 0.0086] | 0.2578 |
+| Exams | 195.9336 ± 0.7967 | 195.9444 ± 0.7906 | +0.0108 | +0.0055 | [-0.0004, 0.0220] | 0.0625 |
+| Wait (min) | 8.6082 ± 0.1535 | 8.5694 ± 0.1522 | -0.0388 | -0.4502 | [-0.0446, -0.0329] | 0.0020 |
+| Total RVU | 595.3375 ± 3.1098 | 595.3681 ± 3.0989 | +0.0306 | +0.0051 | [0.0002, 0.0611] | 0.0645 |
+
+### Serve all
+
+| Outcome | Without sharing ± SD | With sharing ± SD | Change | Change (%) | 95% CI | p |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Visits | 151.8314 ± 0.5692 | 151.8314 ± 0.5692 | +0.0000 | +0.0000 | [0.0000, 0.0000] | 1.0000 |
+| Exams | 204.0300 ± 0.7914 | 204.0300 ± 0.7914 | +0.0000 | +0.0000 | [0.0000, 0.0000] | 1.0000 |
+| Wait (min) | 9.7478 ± 0.1778 | 9.7108 ± 0.1745 | -0.0370 | -0.3799 | [-0.0425, -0.0315] | 0.0020 |
+| Total RVU | 617.3816 ± 3.1816 | 617.3816 ± 3.1816 | +0.0000 | +0.0000 | [0.0000, 0.0000] | 1.0000 |
+

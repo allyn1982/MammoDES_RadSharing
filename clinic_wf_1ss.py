@@ -1,7 +1,7 @@
-"""Site 1 SimPy pathway adapted from the NC 1SS workflow."""
+"""SimPy pathway adapted from the NC 1SS workflow."""
 
 
-def get_exam_1ss(env, patient, clinic, recall_dx, *, planned_visit, planned_recall):
+def get_exam_1ss(env, patient, clinic, recall_dx, *, planned_visit, planned_recall, sharing=True):
     # A moved appointment is never counted a second time.
     if recall_dx or not planned_visit.will_attend:
         return
@@ -48,13 +48,14 @@ def get_exam_1ss(env, patient, clinic, recall_dx, *, planned_visit, planned_reca
         if exam in ('us bx', 'mammo bx'):
             yield from service(clinic.consent_staff, clinic.consent_patient)
         yield from service(clinic.change_room, clinic.use_change_room)
-        yield from service(clinic.gowned_wait_room, clinic.use_gowned_wait_room)
+        if clinic.gowned_wait_room is not None:
+            yield from service(clinic.gowned_wait_room, clinic.use_gowned_wait_room)
 
         if exam == 'screen':
             yield from service(clinic.scanner, clinic.get_screen_mammo)
             if planned_recall is not None:
                 kind = planned_recall.visit.exam_type
-                yield from diagnostic(kind, assigned=True)
+                yield from diagnostic(kind, assigned=sharing)
                 exam = 'screen + ' + kind
         elif exam == 'screen us':
             yield from service(clinic.us_machine, clinic.get_screen_us)

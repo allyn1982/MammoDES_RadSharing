@@ -28,19 +28,19 @@ def recall_diagnostic_type(draw):
 
 
 @lru_cache(maxsize=None)
-def load_exam_percent():
-    path = DATA_DIR / f"exam_percent_Site_1.csv"
+def load_exam_percent(site):
+    path = DATA_DIR / f"exam_percent_{site}.csv"
     return pd.read_csv(path).set_index("exam_type_new").loc[list(EXAM_TYPES)]
 
-def exam_type_prob(time):
+def exam_type_prob(time, *, site):
     hour = math.floor(time) + 7
-    weights = load_exam_percent()[f"h_{hour}"]
+    weights = load_exam_percent(site)[f"h_{hour}"]
     return {EXAM_TYPES[label]: weight for label, weight in weights.items()}
 
 @lru_cache(maxsize=None)
-def load_no_show_rates():
+def load_no_show_rates(site):
     """Read historical no-show probabilities keyed by clock hour and exam type."""
-    path = DATA_DIR / f"no_show_Site_1.csv"
+    path = DATA_DIR / f"no_show_{site}.csv"
     frame = pd.read_csv(path).set_index("hour", verify_integrity=True)
     columns = [label for label in EXAM_TYPES if label in frame.columns]
     rates = frame[columns].rename(columns=EXAM_TYPES).apply(pd.to_numeric).stack()

@@ -1,3 +1,5 @@
+import numpy as np
+from scipy import stats
 from pathlib import Path
 from functools import lru_cache
 import pandas as pd
@@ -26,8 +28,8 @@ EXAM_RVU_COMPONENTS = {
 exam_type_rvu_dict = {exam: sum(parts) for exam, parts in EXAM_RVU_COMPONENTS.items()}
 
 @lru_cache(maxsize=None)
-def matched_rvu_weights():
-    mix = pd.read_csv(PROJECT_DIR / "data" / f"exam_percent_rvu_Site_1.csv").set_index("exam_type_rvu")
+def matched_rvu_weights(site='Site_1'):
+    mix = pd.read_csv(PROJECT_DIR / "data" / f"exam_percent_rvu_{site}.csv").set_index("exam_type_rvu")
     amounts = exam_type_rvu_dict
     values = pd.Series(amounts)
     result = {}
@@ -58,13 +60,13 @@ EXAM_COMPONENTS = {
 }
 
 
-def outcomes(records):
-    """Same completed-visit cohort for all four outcomes, 07:00 to 17:00."""
-    weights = matched_rvu_weights()
+def outcomes(records, *, site="Site_1", serve_all=False):
+    """Count visits completed before 17:00 or all completed visits including overtime."""
+    weights = matched_rvu_weights(site)
     visits = exams = 0
     wait = rvu = 0.0
     for row in records:
-        if row['exit_system_ts'] >= 10:
+        if not serve_all and row['exit_system_ts'] >= 10:
             continue
         visits += 1
         wait += row['wait_minutes']
@@ -80,3 +82,47 @@ def outcomes(records):
                 mean_wait_minutes=wait / visits if visits else float('nan'),
                 total_rvu=rvu)
 
+
+
+def exact_paired_wilcoxon(differences):
+    # Same two-sided signed-rank test as NC. Count rank sums without
+    # enumerating all sign assignments. Doubled ranks handle ties exactly.
+    delta = np.round(np.asarray(differences, dtype=float), 9)
+    delta = delta[delta != 0]
+    if not len(delta):
+        return 1.0
+    ranks = (2 * stats.rankdata(abs(delta))).astype(int)
+    observed = min(ranks[delta > 0].sum(), ranks[delta < 0].sum())
+    counts = {0: 1}
+    for rank in ranks:
+        for total, count in list(counts.items()):
+            if total + rank <= observed:
+                counts[total + rank] = counts.get(total + rank, 0) + count
+    return min(1.0, 2 * sum(counts.values()) / (2 ** len(delta)))
+
+
+def compare_workflows(daily):
+    if set(daily.workflow) != {'sharing', 'no_sharing'}:
+        raise ValueError('Expected only sharing and no_sharing')
+    paired = daily.set_index(['seed', 'day', 'workflow'], verify_integrity=True)
+    local = paired.xs('no_sharing', level='workflow').sort_index()
+    shared = paired.xs('sharing', level='workflow').sort_index()
+    if not local.index.equals(shared.index):
+        raise ValueError('Sharing and no sharing must have matching seeds and days')
+    rows = []
+    for metric in local:
+        # Exclude an undefined daily wait from both sides of that pair.
+        matched = pd.concat([local[metric], shared[metric]], axis=1).dropna()
+        means = matched.groupby(level='seed').mean()
+        b, s = means.iloc[:, 0], means.iloc[:, 1]
+        diff = s - b
+        n = len(diff)
+        change = diff.mean()
+        margin = stats.t.ppf(.975, n - 1) * diff.std(ddof=1) / np.sqrt(n) if n > 1 else np.nan
+        rows.append(dict(outcome=metric, local_mean=b.mean(), local_sd=b.std(ddof=1),
+                         shared_mean=s.mean(), shared_sd=s.std(ddof=1),
+                         change=change, change_pct=100 * change / b.mean() if b.mean() else np.nan,
+                         ci_low=change - margin, ci_high=change + margin,
+                         p_value=exact_paired_wilcoxon(diff) if n > 1 else np.nan))
+    table = pd.DataFrame(rows).set_index('outcome')
+    return table
