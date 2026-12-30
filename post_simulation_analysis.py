@@ -69,15 +69,18 @@ EXAM_COMPONENTS = {
 }
 
 
-def outcomes(records, *, site="Site_1", serve_all=False):
-    """Count visits completed before 17:00 or all completed visits including overtime."""
+CLOSING_HOUR = 10  # Hours after 07:00
+
+
+def outcomes(records, *, site="Site_1"):
+    """Count visits completed before 17:00."""
     weights = matched_rvu_weights(site)
     geographic = matched_rvu_weights(site, adjusted=True)
     adjusted_total = 0.0
     visits = exams = 0
     wait = rvu = operating_hours = 0.0
     for row in records:
-        if not serve_all and row['exit_system_ts'] >= 10:
+        if row['exit_system_ts'] >= CLOSING_HOUR:
             continue
         operating_hours = max(operating_hours, row['exit_system_ts'])
         visits += 1

@@ -1,6 +1,6 @@
 from pathlib import Path
 import pandas as pd
-from post_simulation_analysis import exact_paired_wilcoxon
+from post_simulation_analysis import CLOSING_HOUR, exact_paired_wilcoxon
 
 
 def summarize_visits(folder):
@@ -16,24 +16,23 @@ def summarize_visits(folder):
     if not a.index.equals(b.index):
         raise ValueError('Patient sets differ across policies')
     rows=[]
-    for label,cut in [('10 hours',10),('Serve all',float('inf'))]:
-        paired=(a.exit_hour<cut)&(b.exit_hour<cut)
-        saved=(a.wait_minutes-b.wait_minutes)[paired].reset_index(name='minutes')
-        closed=visits[visits.exit_hour<cut]
-        for site in ['All']+sorted(visits.site.unique()):
-            cohort=closed if site=='All' else closed[closed.site==site]
-            values=saved if site=='All' else saved[saved.site==site]
-            daily=cohort.groupby(['seed','day','workflow']).wait_minutes.mean().unstack().reindex(columns=arms).dropna()
-            reps=daily.groupby(level=0).mean()
-            delta=reps.no_sharing-reps.sharing
-            shorter=values.minutes[values.minutes>1e-8]
-            longer=values.minutes[values.minutes< -1e-8]
-            rows.append(dict(site=site,window=label,matched=len(values),shorter=len(shorter),
-                unchanged=len(values)-len(shorter)-len(longer),longer=len(longer),
-                shorter_mean_min=shorter.mean(),longer_mean_min=-longer.mean(),
-                matched_days=len(daily),local_min=reps.no_sharing.mean(),
-                shared_min=reps.sharing.mean(),seconds_saved=delta.mean()*60,
-                p_value=exact_paired_wilcoxon(delta) if len(delta)>1 else None))
+    paired=(a.exit_hour < CLOSING_HOUR)&(b.exit_hour < CLOSING_HOUR)
+    saved=(a.wait_minutes-b.wait_minutes)[paired].reset_index(name='minutes')
+    closed=visits[visits.exit_hour < CLOSING_HOUR]
+    for site in ['All']+sorted(visits.site.unique()):
+        cohort=closed if site=='All' else closed[closed.site==site]
+        values=saved if site=='All' else saved[saved.site==site]
+        daily=cohort.groupby(['seed','day','workflow']).wait_minutes.mean().unstack().reindex(columns=arms).dropna()
+        reps=daily.groupby(level=0).mean()
+        delta=reps.no_sharing-reps.sharing
+        shorter=values.minutes[values.minutes>1e-8]
+        longer=values.minutes[values.minutes< -1e-8]
+        rows.append(dict(site=site,window='10 hours',matched=len(values),shorter=len(shorter),
+            unchanged=len(values)-len(shorter)-len(longer),longer=len(longer),
+            shorter_mean_min=shorter.mean(),longer_mean_min=-longer.mean(),
+            matched_days=len(daily),local_min=reps.no_sharing.mean(),
+            shared_min=reps.sharing.mean(),seconds_saved=delta.mean()*60,
+            p_value=exact_paired_wilcoxon(delta) if len(delta)>1 else None))
     pd.DataFrame(rows).to_csv(folder/'same_day_waits_by_site.csv',index=False)
 
 

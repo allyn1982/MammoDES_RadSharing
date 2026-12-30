@@ -269,9 +269,8 @@ def simulate(seed, days=500, warmup=29, sites=SITES, routing_log=None, audit=Non
                     audit['visits'].extend((seed,day-warmup+1,mode,site,v['patient_id'],
                                             v['exit_system_ts'],v['wait_minutes'])
                                            for v in records if v['patient_type'].startswith('screen + '))
-                for serve_all in (False, True):
-                    yield dict(site=site, seed=seed, day=day-warmup+1, workflow=mode,
-                               serve_all=serve_all, **outcomes(records, site=site, serve_all=serve_all))
+                yield dict(site=site, seed=seed, day=day-warmup+1, workflow=mode,
+                           **outcomes(records, site=site))
 
 
 def network_run(job):
@@ -284,7 +283,7 @@ def network_run(job):
 
 def combine_sites(site_rows):
     """Pool matched clinic days before calculating replication statistics."""
-    keys = ['seed', 'day', 'workflow', 'serve_all']
+    keys = ['seed', 'day', 'workflow']
     if set(site_rows.site) != set(SITES) or site_rows.duplicated(keys + ['site']).any():
         raise ValueError('Expected one record from each of the five sites')
     if not site_rows.groupby(keys).size().eq(len(SITES)).all():
@@ -295,7 +294,7 @@ def combine_sites(site_rows):
                                 * site_rows.patient_visit_volume)
     totals = weighted.groupby(keys, sort=False)[
         ['patient_visit_volume', 'exam_volume', 'wait_sum', 'total_rvu', 'gpci_adjusted_rvu', 'medicare_fee_usd']].sum()
-    # The five clinics open together. The network finishes at the last exit.
+    # The five clinics open together. Use the last exit before closing.
     totals['operating_hours'] = weighted.groupby(keys, sort=False).operating_hours.max()
     totals['mean_wait_minutes'] = totals.pop('wait_sum') / totals.patient_visit_volume
     return totals.reset_index()[keys + ['patient_visit_volume', 'exam_volume',
@@ -304,25 +303,17 @@ def combine_sites(site_rows):
 
 
 def save_summary(daily, output):
-    annual = []
-    for serve_all, rows in daily.groupby('serve_all'):
-        rows = rows.drop(columns='serve_all')
-        suffix = '_serve_all' if serve_all else ''
-        label = 'Serve all' if serve_all else '10 hours'
-        rows.to_csv(output / f'daily{suffix}.csv', index=False)
-        table = compare_workflows(rows)
-        table.to_csv(output / f'sharing{suffix}.csv', na_rep='NA')
-        fee = table.loc['medicare_fee_usd']
-        annual.append(dict(window=label, workdays=260, no_sharing_usd=260*fee.local_mean,
-                           sharing_usd=260*fee.shared_mean, change_usd=fee.annual_change_260d,
-                           ci_low_usd=260*fee.ci_low, ci_high_usd=260*fee.ci_high,
-                           p_value=fee.p_value))
-        print(f'Five sites | {label} | Change = sharing minus no sharing')
-        print(table.to_string(na_rep='NA', float_format='{:.4f}'.format))
-
-
-    pd.DataFrame(annual).to_csv(output / 'medicare_annual.csv', index=False)
-
+    daily.to_csv(output / 'daily.csv', index=False)
+    table = compare_workflows(daily)
+    table.to_csv(output / 'sharing.csv', na_rep='NA')
+    fee = table.loc['medicare_fee_usd']
+    annual = dict(window='10 hours', workdays=260, no_sharing_usd=260*fee.local_mean,
+                  sharing_usd=260*fee.shared_mean, change_usd=fee.annual_change_260d,
+                  ci_low_usd=260*fee.ci_low, ci_high_usd=260*fee.ci_high,
+                  p_value=fee.p_value)
+    pd.DataFrame([annual]).to_csv(output / 'medicare_annual.csv', index=False)
+    print('Five sites | 10 hours | Change = sharing minus no sharing')
+    print(table.to_string(na_rep='NA', float_format='{:.4f}'.format))
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Five-site paired mammography simulation')
