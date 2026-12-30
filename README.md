@@ -30,10 +30,10 @@ The model represents remote availability through simulated windows. It does not 
 
 ## Setup
 
-Open PowerShell in the `SPIE_2027_github` folder or any parent directory. If you start in a parent directory, first change to the project folder. Replace the example path with the relative or absolute path to your copy.
+Open PowerShell in the GitHub repository folder that contains `run_simulation.py`. If you start in a parent directory, replace `<github-folder-name>` with the name or relative path of your local GitHub folder and run the following command.
 
 ```powershell
-Set-Location -LiteralPath "./SPIE_2027_github"
+Set-Location -LiteralPath "./<github-folder-name>"
 ```
 
 Install the dependencies and run the tests once.
