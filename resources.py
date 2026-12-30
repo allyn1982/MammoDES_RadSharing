@@ -24,7 +24,7 @@ class MammoClinic_1SS(object):
         )
         self.scanner = simpy.Resource(env, num_scanner)
         self.us_machine = simpy.Resource(env, num_us_machine)
-        self.radiologist = simpy.Resource(env, num_radiologist)
+        self.radiologist = ReaderPool(env, num_radiologist)
 
     def pt_checkin(self, patient):
         yield self.env.timeout(max(0.0, self.rg.normal(0.05, self.service_sd_multiplier * (0.01))))
@@ -62,6 +62,98 @@ class MammoClinic_1SS(object):
     def get_mri_guided_bx(self, patient):
         yield self.env.timeout(max(0.0, self.rg.normal(0.5, self.service_sd_multiplier * (0.1))))
 
-    def rad_review(self, patient):
-        yield self.env.timeout(max(0.0, self.rg.normal(0.083, self.service_sd_multiplier * (0.017))))
+    def review_hours(self):
+        return max(0.0, self.rg.normal(0.083, self.service_sd_multiplier * 0.017))
 
+    def rad_review(self, patient):
+        yield self.env.timeout(self.review_hours())
+
+
+class RemoteRequest(simpy.resources.resource.Request):
+    """Reserve the specific eligible reader selected by the router."""
+    def __init__(self, pool, number):
+        self.number = number
+        super().__init__(pool)
+
+
+
+class ReaderPool(simpy.Resource):
+    """Local and remote requests occupy the very same reader slots."""
+    router = None
+
+    def _do_put(self, request):
+        if self.count < self.capacity:
+            busy = {active.reader for active in self.users}
+            if isinstance(request, RemoteRequest):
+                if request.number in busy or not 1 <= request.number <= self.capacity:
+                    raise RuntimeError('Remote reader unavailable')
+                request.reader = request.number
+            else:
+                request.reader = next(i for i in range(1, self.capacity + 1) if i not in busy)
+        return super()._do_put(request)
+
+    def _do_get(self, release):
+        # SimPy grants queued local work before this notification.
+        if self.router is not None and self.router.available is not None:
+            release.callbacks.append(self.router.notify)
+        return super()._do_get(release)
+
+
+class ReaderRouter:
+    """Choose a local reader first, then the site with most idle readers."""
+    def __init__(self, env, pools, windows=None):
+        self.windows = windows
+        if windows is not None:
+            for start in sorted(set(a for calendar in windows.values() for a,b in calendar if b>a and a>env.now)):
+                env.timeout(start-env.now).callbacks.append(self.notify)
+        self.env = env
+        self.pools = pools
+        self.available = None
+        for pool in pools.values():
+            pool.router = self
+
+    def notify(self, release):
+        if self.available is not None:
+            event, self.available = self.available, None
+            event.succeed()
+
+    def eligible(self, site, duration):
+        pool = self.pools[site]
+        if pool.queue or pool.count == pool.capacity:
+            return []
+        busy = {r.reader for r in pool.users}
+        now = self.env.now
+        free = []
+        for number in range(1, pool.capacity+1):
+            if number in busy:
+                continue
+            if self.windows is not None:
+                if not any(start <= now < end and now+duration <= end
+                           for start,end in self.windows[site,number]):
+                    continue
+            free.append(number)
+        return free
+
+    def reserve(self, home, duration=0.0):
+        # Keep the local queue position while waiting for a remote opening.
+        local = self.pools[home].request()
+        if local.triggered:
+            yield local
+            return home,local
+        while not local.triggered:
+            options = []
+            for site in self.pools:
+                if site != home:
+                    free = self.eligible(site,duration)
+                    if free:
+                        options.append((-len(free),site,free[0]))
+            if options:
+                _,chosen,number = min(options)
+                local.cancel()
+                remote = RemoteRequest(self.pools[chosen],number)
+                yield remote
+                return chosen,remote
+            if self.available is None:
+                self.available = self.env.event()
+            yield local | self.available
+        return home,local

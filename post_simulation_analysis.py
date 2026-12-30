@@ -27,10 +27,19 @@ EXAM_RVU_COMPONENTS = {
 }
 exam_type_rvu_dict = {exam: sum(parts) for exam, parts in EXAM_RVU_COMPONENTS.items()}
 
+# CY 2025, locality 18. Order: physician work, practice expense, malpractice.
+LA_GPCI_2025 = (1.042, 1.194, 0.690)
+CONVERSION_FACTOR_2025 = 32.3465
+adjusted_rvus = {
+    exam: sum(rv * index for rv, index in zip(parts, LA_GPCI_2025))
+    for exam, parts in EXAM_RVU_COMPONENTS.items()
+}
+
+
 @lru_cache(maxsize=None)
-def matched_rvu_weights(site='Site_1'):
+def matched_rvu_weights(site='Site_1', *, adjusted=False):
     mix = pd.read_csv(PROJECT_DIR / "data" / f"exam_percent_rvu_{site}.csv").set_index("exam_type_rvu")
-    amounts = exam_type_rvu_dict
+    amounts = adjusted_rvus if adjusted else exam_type_rvu_dict
     values = pd.Series(amounts)
     result = {}
     for hour in range(7, 17):
@@ -63,11 +72,14 @@ EXAM_COMPONENTS = {
 def outcomes(records, *, site="Site_1", serve_all=False):
     """Count visits completed before 17:00 or all completed visits including overtime."""
     weights = matched_rvu_weights(site)
+    geographic = matched_rvu_weights(site, adjusted=True)
+    adjusted_total = 0.0
     visits = exams = 0
-    wait = rvu = 0.0
+    wait = rvu = operating_hours = 0.0
     for row in records:
         if not serve_all and row['exit_system_ts'] >= 10:
             continue
+        operating_hours = max(operating_hours, row['exit_system_ts'])
         visits += 1
         wait += row['wait_minutes']
         exam = row['patient_type']
@@ -75,12 +87,16 @@ def outcomes(records, *, site="Site_1", serve_all=False):
         hour = int(row['arrival_ts']) + 7
         if exam.startswith('screen + '):
             rvu += weights[hour]['screen']
+            adjusted_total += geographic[hour]['screen']
             hour = row['dx_hour']
             exam = exam[len('screen + '):]
         rvu += weights[hour][exam]
+        adjusted_total += geographic[hour][exam]
     return dict(patient_visit_volume=visits, exam_volume=exams,
                 mean_wait_minutes=wait / visits if visits else float('nan'),
-                total_rvu=rvu)
+                total_rvu=rvu, operating_hours=operating_hours,
+                gpci_adjusted_rvu=adjusted_total,
+                medicare_fee_usd=adjusted_total * CONVERSION_FACTOR_2025)
 
 
 
@@ -125,4 +141,6 @@ def compare_workflows(daily):
                          ci_low=change - margin, ci_high=change + margin,
                          p_value=exact_paired_wilcoxon(diff) if n > 1 else np.nan))
     table = pd.DataFrame(rows).set_index('outcome')
+    # For mean_wait_minutes this sums daily means, not total patient minutes.
+    table['annual_change_260d'] = 260 * table['change']
     return table

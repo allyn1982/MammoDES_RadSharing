@@ -1,7 +1,7 @@
 """SimPy pathway adapted from the NC 1SS workflow."""
 
 
-def get_exam_1ss(env, patient, clinic, recall_dx, *, planned_visit, planned_recall, sharing=True):
+def get_exam_1ss(env, patient, clinic, recall_dx, *, planned_visit, planned_recall, sharing=False, router=None, site=None, trace=None):
     # A moved appointment is never counted a second time.
     if recall_dx or not planned_visit.will_attend:
         return
@@ -21,7 +21,8 @@ def get_exam_1ss(env, patient, clinic, recall_dx, *, planned_visit, planned_reca
         with (yield from acquire(resource)):
             yield from procedure(patient)
 
-    def diagnostic(kind, assigned=False):
+    def diagnostic(kind, same_day=False):
+        nonlocal waiting
         # Keep the machine until the reader finishes each component.
         procedures = []
         if kind in ('dx mammo', 'dx mammo us'):
@@ -33,10 +34,26 @@ def get_exam_1ss(env, patient, clinic, recall_dx, *, planned_visit, planned_reca
         for machine, procedure in procedures:
             with (yield from acquire(machine)):
                 yield from procedure(patient)
-                if assigned:
-                    yield from clinic.rad_review(patient)
-                else:
+                if not same_day:
                     yield from service(clinic.radiologist, clinic.rad_review)
+                    continue
+                ready = env.now
+                # Draw once before dispatch, so the entire read must fit.
+                duration = clinic.review_hours()
+                if sharing:
+                    reader_site, request = yield from router.reserve(site, duration)
+                else:
+                    reader_site = site
+                    request = clinic.radiologist.request()
+                    yield request
+                with request:
+                    start = env.now
+                    delay = start - ready
+                    yield env.timeout(duration)
+                    if trace is not None:
+                        trace.append((patient, 'MG' if machine is clinic.scanner else 'US',
+                                      site, reader_site, request.reader, ready, start, env.now))
+                waiting += delay
 
     yield from service(clinic.checkin_staff, clinic.pt_checkin)
     if exam == 'mri-guided bx':
@@ -55,7 +72,7 @@ def get_exam_1ss(env, patient, clinic, recall_dx, *, planned_visit, planned_reca
             yield from service(clinic.scanner, clinic.get_screen_mammo)
             if planned_recall is not None:
                 kind = planned_recall.visit.exam_type
-                yield from diagnostic(kind, assigned=sharing)
+                yield from diagnostic(kind, same_day=True)
                 exam = 'screen + ' + kind
         elif exam == 'screen us':
             yield from service(clinic.us_machine, clinic.get_screen_us)
