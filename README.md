@@ -1,3 +1,4 @@
+
 # SPIE Medical Imaging 2027
 
 **Multi-Agentic Risk-Stratification and Resource-Routing Mammography Screening Workflow to Enable Same-Day Diagnostic Workup: A Framework and Outcome Analysis**
@@ -5,6 +6,8 @@
 The paper proposes a conceptual framework in which three AI agents assess breast cancer risk, check radiologist availability, and coordinate same-day diagnostic workup. The agents have yet to be implemented or clinically validated.
 
 To inform future implementation, we developed a simplified discrete-event simulation of risk-stratified screening and cross-site radiologist sharing at five breast imaging centers. The model simulates risk categories and recall decisions. Both scenarios use the same screening strategy, so the comparison isolates the effect of allowing radiologists to interpret diagnostic images across sites.
+
+<img width="3764" height="2714" alt="agentic 1ss drawio (7)" src="https://github.com/user-attachments/assets/c7561c30-1fc3-4d84-94e3-3a08f4df16cf" />
 
 ## Run the simulation
 
