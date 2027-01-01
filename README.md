@@ -80,7 +80,6 @@ Run `python post_simulation_analysis.py` to print Tables 2, 3, 4, 5 and X and re
 - Table 3 counts all diagnostic interpretations for recalled RSS 3 patients in the sharing workflow, including reads for visits finishing after closing. Mammography and ultrasound count separately. The overall percentage divides total remote reads by total reads.
 - Table 4 includes all patients completing visits before 17:00. The manuscript reports waiting in hours. The daily files below use minutes.
 - Table 5 compares individual same-day RSS 3 visits completed before 17:00 in both workflows. Parentheses show the mean change in minutes within each group, calculated as sharing minus no sharing. The table weights each visit equally. The daily summaries weight days equally within each replication.
-- Table X and the heatmap count remote interpretations by requesting site and reading site. Dashes mark local reads.
 
 ## Routing audit
 
