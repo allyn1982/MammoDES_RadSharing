@@ -2,7 +2,9 @@
 
 **Multi-Agentic Risk-Stratification and Resource-Routing Mammography Screening Workflow to Enable Same-Day Diagnostic Workup: A Framework and Outcome Analysis**
 
-This discrete-event simulation compares local reading with cross-site radiologist sharing at five breast imaging centers. It models a simplified version of the proposed workflow. Risk categories and recall decisions are simulated. The AI agents are conceptual.
+The paper proposes a conceptual framework in which three AI agents assess breast cancer risk, check radiologist availability, and coordinate same-day diagnostic workup. The agents have yet to be implemented or clinically validated.
+
+To inform future implementation, we developed a simplified discrete-event simulation of risk-stratified screening and cross-site radiologist sharing at five breast imaging centers. The model simulates risk categories and recall decisions. Both scenarios use the same screening strategy, so the comparison isolates the effect of allowing radiologists to interpret diagnostic images across sites.
 
 ## Run the simulation
 
@@ -18,13 +20,24 @@ The full run prints the manuscript tables and saves CSVs and the routing heatmap
 
 ## Study design
 
-- Both scenarios use the same appointments. All RSS 3 screenings receive immediate review. Only recalled RSS 3 patients receive same-day workup. Recalled RSS 1 and 2 patients return later, subject to no-shows.
+- Both scenarios use the same appointments and the risk-stratified screening (RSS) categories described by [Lin et al., JACR (2025)](https://pubmed.ncbi.nlm.nih.gov/40044308/). All high-risk (RSS 3) screenings receive immediate review. Only recalled RSS 3 patients receive same-day workup. Recalled RSS 1 and 2 patients are scheduled for a later visit.
 - Without sharing, patients wait for a local reader. With sharing, patients keep their local queue position while the model checks other sites. Each radiologist has three random 10-minute remote reading windows per day. Local work takes priority, and each remote read must fit in one window.
 - Each scenario includes 10 paired replications of 365 observation days after 29 warm-up days per replication, for 3,650 observation days across the network.
 
 ## Results
 
-**Table 3. Remote interpretations.** Of 13,504 same-day visits, 178 (1.32%) involved remote reading. Mammography and ultrasound counted separately, giving 188 remote reads among 23,042 interpretations (0.82%). Site 2 requested 162. These counts include visits ending after closing.
+### Table 3. Remote interpretations by requesting site
+
+With sharing, 178 of 13,504 same-day visits (1.32%) involved at least one remote read. Mammography and ultrasound count as separate reads. The table includes visits ending after closing.
+
+| Requesting site | Total same-day reads | Remote reads | Remote reads (%) |
+| --- | ---: | ---: | ---: |
+| 1 | 7,274 | 1 | 0.01% |
+| 2 | 6,276 | 162 | 2.58% |
+| 3 | 4,701 | 10 | 0.21% |
+| 4 | 2,492 | 15 | 0.60% |
+| 5 | 2,299 | 0 | 0.00% |
+| **Overall** | **23,042** | **188** | **0.82%** |
 
 ### Table 4. Daily outcomes across five sites
 
