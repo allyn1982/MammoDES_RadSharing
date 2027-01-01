@@ -11,13 +11,13 @@ from numpy.random import default_rng
 from params import exam_type_prob, load_no_show_rates, recall_diagnostic_type
 from resources import MammoClinic_1SS, ReaderRouter
 from clinic_wf_1ss import get_exam_1ss
-from post_simulation_analysis import outcomes, compare_workflows
+from post_simulation_analysis import outcomes, compare_workflows, print_tables
 
 PROJECT_DIR = Path(__file__).resolve().parent
 DATA_DIR = PROJECT_DIR / "data"
 REMOTE_SLOTS = 3
 SLOT_MINUTES = 10
-OUTPUT_DIR = PROJECT_DIR / "output_remote_30min_3slots"
+OUTPUT_DIR = PROJECT_DIR / "output_rss3_3x10min"
 SEEDS = (826, 164, 715, 433, 349, 42, 1234, 2024, 0, 999)
 RSS_DISTRIBUTION = (0.44, 0.28, 0.28)
 RECALL_RATES = (0.06, 0.12, 0.18)
@@ -133,7 +133,7 @@ def arrival_times(rng, hourly_rates):
 
 
 def build_schedule(seed, days, site='Site_1'):
-    """Match each pretriaged workup to a future local diagnostic appointment."""
+    """Reserve a future slot for every recall. Move only recalled RSS 3 cases."""
     historical_rates = load_no_show_rates(site)
     rates = site_hourly_rates(site)
     mix = [list(exam_type_prob(hour + 0.5, site=site).items()) for hour in range(10)]
@@ -184,6 +184,10 @@ def build_schedule(seed, days, site='Site_1'):
                     if available:
                         followup_slot = available.pop(int(recall_rng.integers(len(available))))
                         followup = visits_by_day[followup_day][followup_slot - 1]
+                        # RSS 1/2 keep this reserved visit, including its usual no-show risk.
+                        # Only a same-day workup cancels the future visit.
+                        if visit.rss != 3:
+                            break
                         links[day, slot] = RecallLink(target_day, followup_day, followup_slot, followup)
                         linked_slots.setdefault(followup_day, set()).add(followup_slot)
                         break
@@ -249,23 +253,38 @@ def simulate_day(seed, day, visits, links, canceled, *, site='Site_1', sharing=F
     return network_day(seed, day, {site: (visits, links, canceled)}, sharing)[site]
 
 
-def simulate(seed, days=500, warmup=29, sites=SITES, routing_log=None, audit=None):
+def simulate(seed, days=365, warmup=29, sites=SITES, routing_log=None, audit=None):
     schedules = {site: build_schedule(seed, days + warmup, site) for site in sites}
-    for day in range(warmup, days + warmup):
+    for day in range(days + warmup):
+        report = day >= warmup
         plans = {}
         for site, (schedule, links, canceled) in schedules.items():
             # A same-day workup leaves its linked future appointment empty.
             plans[site] = schedule[day], links, canceled.get(day, set())
+            if report and audit is not None:
+                for rss in (1, 2, 3):
+                    attended = [v for v in schedule[day] if v.exam_type == 'screen'
+                                and v.will_attend and v.rss == rss]
+                    recalls = sum(v.recalled for v in attended)
+                    moved = sum((day, i) in links for i, v in enumerate(schedule[day], 1)
+                                if v.rss == rss)
+                    if moved != (recalls if rss == 3 else 0):
+                        raise ValueError('Same-day eligibility mismatch')
+                    audit.setdefault('triage', []).append(
+                        (seed, day-warmup+1, site, rss, len(attended),
+                         len(attended) if rss == 3 else 0, recalls, moved, recalls-moved))
         windows = remote_windows(seed,day,plans)
-        if audit is not None:
+        if report and audit is not None:
             audit['windows'].extend((seed,day-warmup+1,s,n,a,b) for (s,n),calendar in windows.items() for a,b in calendar)
         for mode in ('no_sharing', 'sharing'):
-            trace = [] if routing_log is not None else None
+            trace = [] if report and routing_log is not None else None
             results = network_day(seed, day, plans, mode == 'sharing', trace, windows)
+            if not report:
+                continue
             if trace is not None:
                 routing_log.extend((seed, day-warmup+1, mode, *entry) for entry in trace)
             for site, records in results.items():
-                if audit is not None:
+                if report and audit is not None:
                     audit['visits'].extend((seed,day-warmup+1,mode,site,v['patient_id'],
                                             v['exit_system_ts'],v['wait_minutes'])
                                            for v in records if v['patient_type'].startswith('screen + '))
@@ -317,7 +336,7 @@ def save_summary(daily, output):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Five-site paired mammography simulation')
-    parser.add_argument('--days', type=int, default=500, help='reported days per seed')
+    parser.add_argument('--days', type=int, default=365, help='reported days per seed')
     parser.add_argument('--warmup', type=int, default=29)
     parser.add_argument('--seeds', type=int, nargs='+', default=SEEDS)
     parser.add_argument('--output', type=Path, default=OUTPUT_DIR, help='Output folder')
@@ -331,8 +350,9 @@ if __name__ == '__main__':
     jobs = [(seed, args.days, args.warmup) for seed in args.seeds]
     with ProcessPoolExecutor(max_workers=min(len(jobs), args.workers)) as pool:
         frames, routes = [], []
-        windows,visits = [],[]
+        windows,visits,triage = [],[],[]
         for job, (records, trace, audit) in zip(jobs, pool.map(network_run, jobs)):
+            triage.extend(audit['triage'])
             windows.extend(audit['windows'])
             visits.extend(audit['visits'])
             routes.extend(trace)
@@ -347,8 +367,11 @@ if __name__ == '__main__':
     print('Remote reads:', (log.home_site != log.reader_site).sum())
     pd.DataFrame(windows,columns='seed day reader_site reader_number open_hour close_hour'.split()).to_csv(args.output/'remote_windows.csv',index=False)
     pd.DataFrame(visits,columns='seed day workflow site patient_id exit_hour wait_minutes'.split()).to_csv(args.output/'same_day_visits.csv',index=False)
+    pd.DataFrame(triage, columns='seed day site rss screened prioritized recalled same_day deferred'.split()).to_csv(
+        args.output / 'triage.csv', index=False)
     save_summary(daily, args.output)
     from summarize_routing import summarize
     summarize(args.output)
     from patient_report import summarize_visits
     summarize_visits(args.output)
+    print_tables(args.output)

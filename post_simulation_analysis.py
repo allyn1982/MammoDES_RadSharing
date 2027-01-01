@@ -147,3 +147,177 @@ def compare_workflows(daily):
     # For mean_wait_minutes this sums daily means, not total patient minutes.
     table['annual_change_260d'] = 260 * table['change']
     return table
+
+
+AGENT_NOTE = ("The proposed levels apply only to the tasks listed and follow Feng et al. (2025), "
+              "Levels of Autonomy for AI Agents. The simulation assumes immediate screening review "
+              "and automatic acceptance by eligible readers.")
+
+
+def agent_summary():
+    """Conceptual roles in Figure 2. These levels are not simulation outcomes."""
+    return pd.DataFrame([
+        ('Risk assessment', 'Level 5 (observer)',
+         'Retrieves clinical history and screening images, obtains risk scores and sends them to the manager.',
+         'The agent generates scores without approval. A radiologist determines whether diagnostic workup is needed.'),
+        ('Availability checking', 'Level 5 (observer)',
+         'Checks calendars across sites, reports reader availability and updates calendars after confirmation.',
+         'Calendar checks are automatic. The selected radiologist accepts or declines the assignment.'),
+        ('Manager', 'Level 4 (approver)',
+         'Flags high-risk examinations, ranks available readers and contacts the next reader if a request is declined.',
+         'Radiologists decide whether to recall the patient and whether to accept a remote read.')
+    ], columns=['Agent', 'Autonomy level (human role)', 'Agent functions', 'Human oversight'])
+
+
+def manuscript_tables(folder):
+    """Read one completed run. Differences are shared minus not shared."""
+    folder = Path(folder)
+    metrics = pd.read_csv(folder / 'sharing.csv', index_col='outcome', float_precision='round_trip')
+    rows = []
+    for key, label in [('patient_visit_volume', 'Patients/day'), ('exam_volume', 'Exams/day'),
+                       ('mean_wait_minutes', 'Wait (hours)'), ('total_rvu', 'RVU/day')]:
+        r = metrics.loc[key]
+        scale = 60 if key == 'mean_wait_minutes' else 1
+        def pair(mean, sd):
+            spread = f'{sd/scale:.2f}' if pd.notna(sd) else 'NA'
+            return f'{mean/scale:.2f} ({spread})'
+        rows.append([label, pair(r.local_mean, r.local_sd), pair(r.shared_mean, r.shared_sd),
+                     r.change/scale, r.change_pct/100, r.p_value])
+    t4 = pd.DataFrame(rows, columns=['Outcome', 'Not shared (SD)', 'Shared (SD)',
+                                     'Difference', '% Change', 'p-value']).set_index('Outcome')
+
+    # The routing matrix counts diagnostic components, including local reads.
+    tx = pd.read_csv(folder / 'routing_matrix.csv', index_col='home_site')
+    sites = list(tx.index)
+    # Each row is a requesting site. Include local reads in the denominator.
+    counts = tx[sites]
+    totals = counts.sum(axis=1)
+    remote = totals - np.diag(counts.to_numpy())
+    t3 = pd.DataFrame({'Total same-day reads': totals, 'Remote reads': remote})
+    t3.loc['Overall'] = t3.sum(axis=0)
+    denominator = t3['Total same-day reads']
+    t3['Remote reads (%)'] = t3['Remote reads'] / denominator.where(denominator > 0)
+    t3.index = pd.Index([name.replace('_', ' ') for name in t3.index], name='Requesting site')
+    tx = counts.astype(object)
+    for site in sites:
+        tx.loc[site, site] = '-'
+    tx.index.name = 'Request site'
+
+    # Reconstruct the visit-weighted mean, not the average of daily averages.
+    summary = pd.read_csv(folder / 'same_day_waits_by_site.csv')
+    summary = summary[summary.window == '10 hours'].set_index('site', verify_integrity=True)
+    def cell(n, mean):
+        if not n:
+            return '0 (NA)'
+        if pd.isna(mean):
+            raise ValueError('Missing mean for a nonempty wait group')
+        value = '0.00' if round(mean, 2) == 0 else f'{mean:+.2f}'
+        return f'{int(n):,} ({value})'
+    rows = []
+    for site in sites:
+        if site not in summary.index:
+            rows.append([site] + [cell(0, 0)]*4)
+            continue
+        r = summary.loc[site]
+        if r.matched != r.unchanged + r.shorter + r.longer:
+            raise ValueError('Inconsistent matched visit counts')
+        shorter = -r.shorter_mean_min if r.shorter else 0
+        longer = r.longer_mean_min if r.longer else 0
+        mean = (r.shorter*shorter + r.longer*longer)/r.matched if r.matched else 0
+        rows.append([site, cell(r.matched, mean), cell(r.unchanged, 0),
+                     cell(r.shorter, shorter), cell(r.longer, longer)])
+    t5 = pd.DataFrame(rows, columns=['Site','All','Unchanged','Decreased','Increased']).set_index('Site')
+    return t3, t4, t5, tx
+
+
+def save_routing_heatmap(tx, folder):
+    """Plot fulfilled remote interpretations from the same matrix as Table X."""
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.colors import LinearSegmentedColormap
+    from matplotlib.figure import Figure
+    from matplotlib.ticker import MaxNLocator
+
+    labels = [s.replace('_', ' ') for s in tx.index]
+    n = len(labels)
+    values = tx.to_numpy(dtype=object, copy=True)
+    np.fill_diagonal(values, 0)
+    values = values.astype(float)
+    if not np.isfinite(values).all() or (values < 0).any() or (values % 1).any():
+        raise ValueError('Remote counts must be nonnegative integers')
+    counts = np.ma.array(values, mask=np.eye(n, dtype=bool))
+    ticks = MaxNLocator(nbins=5, integer=True).tick_values(0, max(1, values.max()))
+    colors = LinearSegmentedColormap.from_list(
+        'remote', ['#eff7fa', '#9bd6df', '#469fbc', '#176093', '#092e59'])
+    colors.set_bad('#e2e5e9')
+    ink = '#142f48'
+    fig = Figure(figsize=(7.2, 7.2), facecolor='white')
+    FigureCanvasAgg(fig)
+    ax = fig.add_axes([.205, .235, .635, .635])
+    image = ax.imshow(counts, cmap=colors, vmin=0, vmax=ticks[-1], interpolation='nearest')
+    ax.set_xticks(range(n))
+    ax.set_yticks(range(n))
+    ax.set_xticklabels(labels)
+    ax.set_yticklabels(labels)
+    ax.xaxis.tick_top()
+    ax.xaxis.set_label_position('top')
+    ax.tick_params(length=0, pad=9, labelsize=11, colors=ink)
+    ax.set_xlabel('Reading site', fontsize=13, color=ink, weight='bold', labelpad=12)
+    ax.set_ylabel('Requesting site', fontsize=13, color=ink, weight='bold', labelpad=12)
+    for spine in ax.spines.values():
+        spine.set_visible(False)
+    for edge in np.arange(.5, n-1):
+        ax.axhline(edge, color='white', lw=2)
+        ax.axvline(edge, color='white', lw=2)
+    for i, j in np.ndindex(values.shape):
+        v = values[i,j]
+        color = 'white' if v/ticks[-1] >= .59 else ink
+        ax.text(j, i, '\u2014' if i == j else f'{v:,.0f}', ha='center', va='center',
+                color='#657384' if i == j else color, fontsize=14, weight='bold')
+    def total(x, y, label):
+        ax.text(x, y, label, transform=ax.transAxes, ha='center', va='center',
+                color=ink, fontsize=11, weight='bold', clip_on=False)
+    total(1.115, 1.045, 'Total')
+    total(-.10, -.072, 'Total')
+    for i in range(n):
+        total(1.115, 1-(i+.5)/n, f'{values[i,:].sum():,.0f}')
+        total((i+.5)/n, -.072, f'{values[:,i].sum():,.0f}')
+    total(1.115, -.072, f'{values.sum():,.0f}')
+    bar = fig.colorbar(image, cax=fig.add_axes([.205, .104, .635, .022]),
+                       orientation='horizontal', ticks=ticks)
+    bar.outline.set_visible(False)
+    bar.ax.tick_params(length=0, colors=ink, labelsize=10)
+    bar.set_label('Completed remote interpretations', color=ink, fontsize=11)
+    for ext in ('png', 'pdf'):
+        path = Path(folder) / ('routing_heatmap.' + ext)
+        fig.savefig(path, dpi=300, facecolor='white')
+        print('Saved', path)
+
+
+def print_tables(folder):
+    t3, t4, t5, tx = manuscript_tables(folder)
+    print('\nTable 2. Agent functions and proposed autonomy levels in the conceptual workflow.')
+    for agent, level, functions, oversight in agent_summary().itertuples(index=False, name=None):
+        print(f'{agent} | {level}')
+        print(f'  Functions: {functions}')
+        print(f'  Human oversight: {oversight}')
+    print(AGENT_NOTE)
+    print('\nTable 3. Remote interpretations among same-day diagnostic reads by requesting site.')
+    print(t3.to_string(na_rep='NA', formatters={
+        'Total same-day reads': '{:,.0f}'.format, 'Remote reads': '{:,.0f}'.format,
+        'Remote reads (%)': '{:.2%}'.format}))
+    print('\nTable 4. Five-site daily outcomes before 17:00, mean (SD). Shared minus not shared.')
+    print(t4.to_string(na_rep='NA', formatters={
+        'Difference': '{:+.4f}'.format, '% Change': '{:+.4%}'.format, 'p-value': '{:.4f}'.format}))
+    print('\nTable 5. Same-day patients completing before 17:00 in both workflows.')
+    print('Patient count (mean change in waiting minutes, shared minus not shared).')
+    print(t5.to_string())
+    print('\nTable X. Completed remote interpretations by requesting site (rows) and reading site (columns).')
+    print(tx.to_string())
+    save_routing_heatmap(tx, folder)
+
+
+if __name__ == '__main__':
+    import argparse
+    parser = argparse.ArgumentParser(description='Print SPIE Tables 2, 3, 4, 5 and X from a completed simulation')
+    parser.add_argument('--output', type=Path, default=PROJECT_DIR / 'output_rss3_3x10min')
+    print_tables(parser.parse_args().output)

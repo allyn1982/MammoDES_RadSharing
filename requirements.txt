@@ -2,3 +2,4 @@ numpy>=1.17
 pandas>=1.0
 simpy>=4
 scipy>=1.4
+matplotlib>=3.1

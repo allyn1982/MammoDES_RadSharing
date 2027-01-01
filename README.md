@@ -4,7 +4,15 @@
 
 ## Simulation scope
 
-This project evaluates radiologist sharing across five breast imaging centers. Clinical and imaging risk models are assumed to have triaged high-risk patients, and a screening radiologist has confirmed the need for diagnostic workup. The simulation represents confirmed cases as recalls, regardless of simulated risk category.
+This simulation compares local interpretation with cross-site radiologist sharing at five breast imaging centers. Both workflows prioritize only RSS 3 screening mammograms for immediate review. Only a confirmed recall in that group leads to same-day diagnostic imaging. Screening interpretation and AI processing time are implicit. The simulation draws the risk category and recall decision when building the schedule.
+
+| Risk category | Share of screenings | Recall probability | Pathway if recalled |
+| --- | ---: | ---: | --- |
+| RSS 1 | 44% | 6% | Later local appointment |
+| RSS 2 | 28% | 12% | Later local appointment |
+| RSS 3 | 28% | 18% | Same-day workup |
+
+The expected recall rate is 11.04% across all screenings. The expected same-day workup rate is 5.04% (28% times 18%). For each recall, the model draws a target delay from a normal distribution with a mean of 20 workdays and SD of 4, truncates to an integer with a minimum of one day and reserves the first available matching diagnostic appointment on or after that date. RSS 1 and 2 retain that appointment and its usual no-show probability. RSS 3 recalls move to the screening visit.
 
 Each center uses its own staffing, equipment, hourly arrivals, exam mix, no-show rates and RVU weights. Both same-day workflows use the same underlying schedule at each site.
 
@@ -49,7 +57,7 @@ python -m unittest -v
 python run_simulation.py
 ```
 
-Results are saved in `output_remote_30min_3slots/`. Each of 10 replications starts with 29 warm-up days followed by 500 reported workdays (days 30–529). The `daily.csv` file has 10,000 rows covering 5,000 matched network days and two workflows. Day 1 in the CSV corresponds to simulation day 30. Use `--workers 1` to run sequentially.
+Results are saved in `output_rss3_3x10min/`. Each of 10 replications starts with 29 warm-up days followed by 365 reported workdays (days 30–394). The `daily.csv` file has 7,300 rows covering 3,650 matched network days and two workflows. Day 1 in the CSV corresponds to simulation day 30. Use `--workers 1` to run sequentially.
 
 The 10-hour analysis counts visits completed before 17:00. Both workflows exclude no-shows and canceled visits. A combined visit counts once, with each screening or diagnostic modality counted separately.
 
@@ -64,7 +72,23 @@ Operating time (`operating_hours`) measures hours from 07:00 to the last include
 
 The sharing comparison measures the effect of access to finite reader pools at other sites. Change equals the result with sharing minus the result without sharing. Each SD is the sample standard deviation of the 10 replication means. Percentage change uses the no-sharing workflow as the denominator. The 95% t interval and exact two-sided Wilcoxon signed-rank test use paired replication differences.
 
+## Post-simulation analysis
+
+Run `python post_simulation_analysis.py` to print Tables 2, 3, 4, 5 and X and regenerate `routing_heatmap.png` and `routing_heatmap.pdf` from the saved run. The simulation runs this analysis automatically.
+
+- Table 2 summarizes the three proposed agents, their functions and human oversight. The task-specific autonomy levels are proposed classifications using [Feng et al. (2025)](https://arxiv.org/abs/2506.12469). The simulation assumes automatic acceptance by eligible readers.
+- Table 3 counts all diagnostic interpretations for recalled RSS 3 patients in the sharing workflow, including reads for visits finishing after closing. Mammography and ultrasound count separately. The overall percentage divides total remote reads by total reads.
+- Table 4 includes all patients completing visits before 17:00. The manuscript reports waiting in hours. The daily files below use minutes.
+- Table 5 compares individual same-day RSS 3 visits completed before 17:00 in both workflows. Parentheses show the mean change in minutes within each group, calculated as sharing minus no sharing. The table weights each visit equally. The daily summaries weight days equally within each replication.
+- Table X and the heatmap count remote interpretations by requesting site and reading site. Dashes mark local reads.
+
 ## Routing audit
+
+`triage.csv` records attendance, immediate review priority, recalls, same-day workups and deferred bookings by seed, day, site and RSS. Deferred bookings count referrals, not completed return visits. The schedule is shared between workflows. In the full run, 74,541 of 266,347 screening visits were prioritized. Of these, 13,504 were recalled for same-day imaging. RSS 1 and 2 accounted for 16,002 deferred recalls.
+
+Of 23,042 same-day interpretations, 188 (0.82%) were remote, including 162 requested by Site 2. Among 11,488 matched visits, 186 had shorter waits, 11,286 were unchanged and 16 had longer waits. The daily same-day waiting time comparison used 3,500 days with eligible patients in both workflows. The all-patient analysis used all 3,650 days per workflow.
+
+## Reader assignments
 
 `remote_windows.csv` records calendar bounds for each seed, day, reader site and reader number. `reader_assignments.csv` records same-day component times. The clock uses hours from 07:00. A different reader site from the home site indicates a remote assignment. The run automatically checks for overlaps, calendar violations and mismatched cases. Use `python summarize_routing.py` to recheck the default run.
 
@@ -76,11 +100,11 @@ Use `routing_counts.csv` for assignment counts and `routing_matrix.csv` for cros
 
 | Outcome | Without sharing ± SD | With sharing ± SD | Change | Change (%) | 95% CI | p |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Visits | 147.6140 ± 0.5935 | 147.6142 ± 0.5914 | +0.0002 | +0.0001 | [-0.0023, 0.0027] | 0.9609 |
-| Exams | 195.9346 ± 0.7900 | 195.9354 ± 0.7863 | +0.0008 | +0.0004 | [-0.0050, 0.0066] | 0.7734 |
-| Wait (min) | 8.6049 ± 0.1531 | 8.5908 ± 0.1526 | -0.0141 | -0.1640 | [-0.0168, -0.0114] | 0.0020 |
-| Total RVU | 595.3374 ± 3.0900 | 595.3407 ± 3.0849 | +0.0032 | +0.0005 | [-0.0121, 0.0186] | 0.6406 |
-| Operating time (h) | 9.919718 ± 0.003895 | 9.919732 ± 0.003786 | +0.000014 | +0.000144 | [-0.000136, 0.000165] | 0.8457 |
+| Visits | 152.2721 ± 0.5189 | 152.2721 ± 0.5182 | +0.0000 | +0.0000 | [-0.0009, 0.0009] | 1.0000 |
+| Exams | 197.1912 ± 0.7792 | 197.1915 ± 0.7782 | +0.0003 | +0.0001 | [-0.0017, 0.0022] | 1.0000 |
+| Wait (min) | 8.5887 ± 0.1638 | 8.5817 ± 0.1647 | -0.0070 | -0.0810 | [-0.0099, -0.0040] | 0.0020 |
+| Total RVU | 598.1295 ± 2.7988 | 598.1304 ± 2.7941 | +0.0009 | +0.0001 | [-0.0052, 0.0070] | 0.7500 |
+| Operating time (h) | 9.917784 ± 0.002945 | 9.917761 ± 0.002949 | -0.000023 | -0.000233 | [-0.000118, 0.000072] | 0.5625 |
 
 ### Annual change over 260 workdays
 
@@ -88,12 +112,12 @@ The `annual_change_260d` column in `sharing.csv` multiplies each unrounded daily
 
 | Measure | 10 hours |
 | --- | ---: |
-| Patient visits | +0.052 |
-| Exams | +0.208 |
-| Sum of daily mean waits (min) | -3.668 |
-| Total RVU | +0.845 |
-| Operating time (min) | +0.222 |
-| Total patient waiting (patient-min) | -548.996 |
+| Patient visits | +0.000 |
+| Exams | +0.071 |
+| Sum of daily mean waits (min) | -1.810 |
+| Total RVU | +0.229 |
+| Operating time (min) | -0.360 |
+| Total patient waiting (patient-min) | -276.996 |
 
 The last row accounts for patient volume. For each workflow, multiply each day's mean wait by its completed visits, then average the daily totals and multiply the difference between workflows by 260.
 
@@ -107,8 +131,8 @@ Estimated allowed amounts use the [January 2025 CMS Physician Fee Schedule](http
 
 The simulation uses the existing procedure bundles and hourly exam mix at each center. A moved diagnostic exam retains its original scheduled hour for pricing. All eligible simulated exams are valued at the Medicare rate, with no adjustment for actual payer mix, claim-specific reductions or collections. These are modeled full allowed amounts including patient cost sharing. They do not measure hospital revenue or Medicare-only payments.
 
-The daily and comparison files include `gpci_adjusted_rvu` and `medicare_fee_usd`. The annual report `output_remote_30min_3slots/medicare_annual.csv` scales daily means and paired confidence limits by 260 workdays.
+The daily and comparison files include `gpci_adjusted_rvu` and `medicare_fee_usd`. The annual report `output_rss3_3x10min/medicare_annual.csv` scales daily means and paired confidence limits by 260 workdays.
 
 | Scenario | Without sharing per day | With sharing per day | Annual change | Annual 95% CI | p |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 10 hours | $21,978.30 | $21,978.42 | $31.40 | [-$116.20, $179.00] | 0.6406 |
+| 10 hours | $22,081.56 | $22,081.59 | $8.44 | [-$50.61, $67.48] | 0.7500 |
