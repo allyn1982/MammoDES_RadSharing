@@ -10,7 +10,7 @@ from numpy.random import default_rng
 
 from params import (
     DATA_DIR, OUTPUT_DIR, RECALL_RATES, REMOTE_SLOTS, RSS_DISTRIBUTION,
-    SEEDS, SITES, SLOT_MINUTES, STAFFING, STAFFING_BY_SITE,
+    SEEDS, SITES, SLOT_MINUTES, STAFFING_BY_SITE,
     exam_type_prob, load_no_show_rates, recall_diagnostic_type,
 )
 from resources import MammoClinic_1SS, ReaderRouter
@@ -184,10 +184,6 @@ def network_day(seed, day, plans, sharing, trace=None, windows=None):
         if len(clinics[site].timestamps_list) != expected or pool.count or pool.queue:
             raise RuntimeError(f'Unfinished visits or reader reservations at {site}')
     return {s: c.timestamps_list for s, c in clinics.items()}
-
-
-def simulate_day(seed, day, visits, links, canceled, *, site='Site_1', sharing=False):
-    return network_day(seed, day, {site: (visits, links, canceled)}, sharing)[site]
 
 
 def simulate(seed, days=365, warmup=29, sites=SITES, routing_log=None, audit=None):
