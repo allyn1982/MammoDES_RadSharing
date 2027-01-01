@@ -4,7 +4,72 @@ from pathlib import Path
 
 import pandas as pd
 
-DATA_DIR = Path(__file__).resolve().parent / "data"
+PROJECT_DIR = Path(__file__).resolve().parent
+DATA_DIR = PROJECT_DIR / "data"
+REMOTE_SLOTS = 3
+SLOT_MINUTES = 10
+OUTPUT_DIR = PROJECT_DIR / "output_rss3_3x10min"
+SEEDS = (826, 164, 715, 433, 349, 42, 1234, 2024, 0, 999)
+RSS_DISTRIBUTION = (0.44, 0.28, 0.28)
+RECALL_RATES = (0.06, 0.12, 0.18)
+
+STAFFING_BY_SITE = {
+    "Site_1": {
+        "num_checkin_staff": 3,
+        "num_public_wait_room": 20,
+        "num_consent_staff": 1,
+        "num_change_room": 3,
+        "num_gowned_wait_room": 5,
+        "num_scanner": 3,
+        "num_us_machine": 2,
+        "num_radiologist": 4,
+    },
+    "Site_2": {
+        "num_checkin_staff": 4,
+        "num_public_wait_room": 20,
+        "num_consent_staff": 1,
+        "num_change_room": 3,
+        "num_gowned_wait_room": 5,
+        "num_scanner": 3,
+        "num_us_machine": 4,
+        "num_radiologist": 2,
+    },
+    "Site_3":{
+        "num_checkin_staff": 3,
+        "num_public_wait_room": 20,
+        "num_consent_staff": 1,
+        "num_change_room": 2,
+        "num_gowned_wait_room": 0,
+        "num_scanner": 3,
+        "num_us_machine": 1,
+        "num_radiologist": 2,
+    },
+    "Site_4": {
+        "num_checkin_staff": 2,
+        "num_public_wait_room": 20,
+        "num_consent_staff": 1,
+        "num_change_room": 2,
+        "num_gowned_wait_room": 5,
+        "num_scanner": 2,
+        "num_us_machine": 2,
+        "num_radiologist": 2,
+    },
+    "Site_5": {
+        "num_checkin_staff": 3,
+        "num_public_wait_room": 20,
+        "num_consent_staff": 1,
+        "num_change_room": 3,
+        "num_gowned_wait_room": 0,
+        "num_scanner": 1,
+        "num_us_machine": 1,
+        "num_radiologist": 2,
+        }
+}
+
+
+STAFFING = STAFFING_BY_SITE['Site_1']
+SITES = tuple(STAFFING_BY_SITE)
+
 
 # The simulation builds cumulative probabilities in this order.
 EXAM_TYPES = {

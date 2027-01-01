@@ -8,77 +8,14 @@ import pandas as pd
 import simpy
 from numpy.random import default_rng
 
-from params import exam_type_prob, load_no_show_rates, recall_diagnostic_type
+from params import (
+    DATA_DIR, OUTPUT_DIR, RECALL_RATES, REMOTE_SLOTS, RSS_DISTRIBUTION,
+    SEEDS, SITES, SLOT_MINUTES, STAFFING, STAFFING_BY_SITE,
+    exam_type_prob, load_no_show_rates, recall_diagnostic_type,
+)
 from resources import MammoClinic_1SS, ReaderRouter
 from clinic_wf_1ss import get_exam_1ss
-from post_simulation_analysis import outcomes, compare_workflows, print_tables
-
-PROJECT_DIR = Path(__file__).resolve().parent
-DATA_DIR = PROJECT_DIR / "data"
-REMOTE_SLOTS = 3
-SLOT_MINUTES = 10
-OUTPUT_DIR = PROJECT_DIR / "output_rss3_3x10min"
-SEEDS = (826, 164, 715, 433, 349, 42, 1234, 2024, 0, 999)
-RSS_DISTRIBUTION = (0.44, 0.28, 0.28)
-RECALL_RATES = (0.06, 0.12, 0.18)
-
-STAFFING_BY_SITE = {
-    "Site_1": {
-        "num_checkin_staff": 3,
-        "num_public_wait_room": 20,
-        "num_consent_staff": 1,
-        "num_change_room": 3,
-        "num_gowned_wait_room": 5,
-        "num_scanner": 3,
-        "num_us_machine": 2,
-        "num_radiologist": 4,
-    },
-    "Site_2": {
-        "num_checkin_staff": 4,
-        "num_public_wait_room": 20,
-        "num_consent_staff": 1,
-        "num_change_room": 3,
-        "num_gowned_wait_room": 5,
-        "num_scanner": 3,
-        "num_us_machine": 4,
-        "num_radiologist": 2,
-    },
-    "Site_3":{
-        "num_checkin_staff": 3,
-        "num_public_wait_room": 20,
-        "num_consent_staff": 1,
-        "num_change_room": 2,
-        "num_gowned_wait_room": 0,
-        "num_scanner": 3,
-        "num_us_machine": 1,
-        "num_radiologist": 2,
-    },
-    "Site_4": {
-        "num_checkin_staff": 2,
-        "num_public_wait_room": 20,
-        "num_consent_staff": 1,
-        "num_change_room": 2,
-        "num_gowned_wait_room": 5,
-        "num_scanner": 2,
-        "num_us_machine": 2,
-        "num_radiologist": 2,
-    },
-    "Site_5": {
-        "num_checkin_staff": 3,
-        "num_public_wait_room": 20,
-        "num_consent_staff": 1,
-        "num_change_room": 3,
-        "num_gowned_wait_room": 0,
-        "num_scanner": 1,
-        "num_us_machine": 1,
-        "num_radiologist": 2,
-        }
-}
-
-
-STAFFING = STAFFING_BY_SITE['Site_1']
-SITES = tuple(STAFFING_BY_SITE)
-
+from post_simulation_analysis import outcomes, compare_workflows, analyze_run
 
 def stream(seed, site, *parts):
     # Maintain the original Site 1 stream and separate the other sites.
@@ -370,8 +307,4 @@ if __name__ == '__main__':
     pd.DataFrame(triage, columns='seed day site rss screened prioritized recalled same_day deferred'.split()).to_csv(
         args.output / 'triage.csv', index=False)
     save_summary(daily, args.output)
-    from summarize_routing import summarize
-    summarize(args.output)
-    from patient_report import summarize_visits
-    summarize_visits(args.output)
-    print_tables(args.output)
+    analyze_run(args.output)

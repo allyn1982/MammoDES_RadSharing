@@ -4,7 +4,9 @@ from pathlib import Path
 from functools import lru_cache
 import pandas as pd
 
-PROJECT_DIR = Path(__file__).resolve().parent
+from params import (
+    OUTPUT_DIR, PROJECT_DIR, REMOTE_SLOTS, SITES, SLOT_MINUTES, STAFFING_BY_SITE,
+)
 
 # January 2025 CMS Physician Fee Schedule (RVU25A), before GPCI adjustment.
 # Biopsy uses facility practice expense and includes the post-biopsy mammogram.
@@ -152,6 +154,99 @@ def compare_workflows(daily):
 AGENT_NOTE = ("The proposed levels apply only to the tasks listed and follow Feng et al. (2025), "
               "Levels of Autonomy for AI Agents. The simulation assumes immediate screening review "
               "and automatic acceptance by eligible readers.")
+
+
+def routing_counts(folder):
+    log = pd.read_csv(folder / 'reader_assignments.csv', float_precision='round_trip')
+    capacity = {k: v['num_radiologist'] for k, v in STAFFING_BY_SITE.items()}
+    if not log.reader_number.between(1, log.reader_site.map(capacity)).all():
+        raise ValueError('Unknown reader')
+    if (log.ready_hour > log.start_hour).any() or (log.start_hour > log.end_hour).any():
+        raise ValueError('Invalid interpretation times')
+    keys = ['workflow', 'seed', 'day', 'reader_site', 'reader_number']
+    ordered = log.sort_values(keys + ['start_hour', 'end_hour'])
+    if (ordered.groupby(keys).end_hour.shift() > ordered.start_hour).any():
+        raise ValueError('Overlapping diagnostic interpretations')
+    local = log[log.workflow == 'no_sharing']
+    shared = log[log.workflow == 'sharing']
+    if (local.home_site != local.reader_site).any():
+        raise ValueError('Remote read in local-only workflow')
+    visits = ['seed', 'day', 'home_site', 'visit', 'modality']
+    if local.duplicated(visits).any() or shared.duplicated(visits).any():
+        raise ValueError('Duplicate interpretation')
+    if not local.set_index(visits).sort_index().index.equals(shared.set_index(visits).sort_index().index):
+        raise ValueError('Different diagnostic cases between workflows')
+    counts = pd.crosstab(shared.home_site, shared.reader_site).reindex(
+        index=SITES, columns=SITES, fill_value=0)
+    counts.to_csv(folder / 'routing_matrix.csv')
+    remote = shared[shared.reader_site != shared.home_site]
+    window_path = folder / 'remote_windows.csv'
+    windows = pd.read_csv(window_path,float_precision='round_trip')
+    key = ['seed','day','reader_site','reader_number']
+    windows = windows.sort_values(key+['open_hour'])
+    counts_per_reader = windows.groupby(key).size()
+    if not counts_per_reader.eq(REMOTE_SLOTS).all() or (windows.groupby(key).close_hour.shift() > windows.open_hour).any():
+        raise ValueError('Missing or overlapping reader slots')
+    if not windows.reader_number.between(1,windows.reader_site.map(capacity)).all():
+        raise ValueError('Invalid reader calendar')
+    lengths = windows.close_hour-windows.open_hour
+    if not ((lengths*60-SLOT_MINUTES).abs()<1e-8).all():
+        raise ValueError('Unexpected slot length')
+    if (windows.open_hour < 0).any() or (windows.close_hour > 10).any() or (lengths < 0).any() or lengths.round(10).nunique()!=1:
+        raise ValueError('Invalid remote window bounds')
+    if not windows.groupby(['seed','day']).size().eq(REMOTE_SLOTS*sum(capacity.values())).all():
+        raise ValueError('Incomplete reader calendar')
+    check = remote.reset_index().merge(windows,on=key,how='left')
+    fits = (check.start_hour>=check.open_hour)&(check.start_hour<check.close_hour)&(check.end_hour<=check.close_hour)
+    if check.loc[fits,'index'].nunique() != len(remote):
+        raise ValueError('Remote assignment outside reader window')
+    return dict(reads=len(shared), remote_reads=len(remote),
+                remote_visits=len(remote.drop_duplicates(visits[:-1])),
+                queued_without_sharing=int((local.start_hour > local.ready_hour).sum()),
+                queued_with_sharing=int((shared.start_hour > shared.ready_hour).sum()))
+
+
+def summarize_visits(folder):
+    visits=pd.read_csv(folder/'same_day_visits.csv')
+    keys=['site','seed','day','patient_id']
+    arms=['no_sharing','sharing']
+    log=pd.read_csv(folder/'reader_assignments.csv').rename(columns={'home_site':'site','visit':'patient_id'})
+    observed=visits.set_index(keys+['workflow'],verify_integrity=True).sort_index().index
+    traced=log.drop_duplicates(keys+['workflow']).set_index(keys+['workflow']).sort_index().index
+    if not observed.equals(traced):
+        raise ValueError('Visit and reader logs disagree')
+    a,b=[visits[visits.workflow==w].set_index(keys).sort_index() for w in arms]
+    if not a.index.equals(b.index):
+        raise ValueError('Patient sets differ across policies')
+    rows=[]
+    paired=(a.exit_hour < CLOSING_HOUR)&(b.exit_hour < CLOSING_HOUR)
+    saved=(a.wait_minutes-b.wait_minutes)[paired].reset_index(name='minutes')
+    closed=visits[visits.exit_hour < CLOSING_HOUR]
+    for site in ['All']+sorted(visits.site.unique()):
+        cohort=closed if site=='All' else closed[closed.site==site]
+        values=saved if site=='All' else saved[saved.site==site]
+        daily=cohort.groupby(['seed','day','workflow']).wait_minutes.mean().unstack().reindex(columns=arms).dropna()
+        reps=daily.groupby(level=0).mean()
+        delta=reps.no_sharing-reps.sharing
+        shorter=values.minutes[values.minutes>1e-8]
+        longer=values.minutes[values.minutes< -1e-8]
+        rows.append(dict(site=site,window='10 hours',matched=len(values),shorter=len(shorter),
+            unchanged=len(values)-len(shorter)-len(longer),longer=len(longer),
+            shorter_mean_min=shorter.mean(),longer_mean_min=-longer.mean(),
+            matched_days=len(daily),local_min=reps.no_sharing.mean(),
+            shared_min=reps.sharing.mean(),seconds_saved=delta.mean()*60,
+            p_value=exact_paired_wilcoxon(delta) if len(delta)>1 else None))
+    pd.DataFrame(rows).to_csv(folder/'same_day_waits_by_site.csv',index=False)
+
+
+def analyze_run(folder):
+    """Validate saved assignments and regenerate the summaries, tables and heatmap."""
+    folder = Path(folder)
+    report = pd.DataFrame([routing_counts(folder)])
+    report.to_csv(folder / 'routing_counts.csv', index=False)
+    print(report.to_string(index=False))
+    summarize_visits(folder)
+    print_tables(folder)
 
 
 def agent_summary():
@@ -319,5 +414,5 @@ def print_tables(folder):
 if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser(description='Print SPIE Tables 2, 3, 4, 5 and X from a completed simulation')
-    parser.add_argument('--output', type=Path, default=PROJECT_DIR / 'output_rss3_3x10min')
-    print_tables(parser.parse_args().output)
+    parser.add_argument('--output', type=Path, default=OUTPUT_DIR)
+    analyze_run(parser.parse_args().output)
